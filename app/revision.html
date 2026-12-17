@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Revisión Censal Local · Censo comunitario</title>
+  <link rel="icon" href="img/icon-192.png">
+  <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/revision.css">
+</head>
+<body>
+  <!-- Barra superior -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="img/icon-192.png" alt="Censo" class="brand-logo">
+      <div>
+        <div class="brand-title">Censo comunitario · Mesa de Revisión Comunitaria</div>
+        <div class="brand-sub">Revisión local punto por punto · Ortofoto · Sin depender de Netlify ni internet</div>
+      </div>
+    </div>
+
+    <div class="disk-status" id="diskStatus" title="Todos los cambios se guardan directamente en su computadora">
+      <span class="status-dot ok" id="diskDot"></span>
+      <span id="diskText">Cargando base local…</span>
+    </div>
+
+    <div class="top-actions">
+      <button type="button" class="tbtn primary-green" id="btnNuevoPunto" title="Agregar un nuevo hogar o predio tocando en el mapa">
+        <span>＋ Nuevo punto</span>
+      </button>
+      <button type="button" class="tbtn" id="btnCatastroModal" title="Consultar los 255 medidores del Catastro de usuarios y ver quién los usa">
+        <span>💧 Catastro de usuarios</span>
+      </button>
+      <button type="button" class="tbtn accent" id="btnExportarDisco" title="Generar Excel (.xlsx), CSV, GeoJSON y respaldo JSON actualizados en su PC">
+        <span>📥 Exportar Excel / Base</span>
+      </button>
+      <button type="button" class="tbtn" id="btnExportarZip" title="Descargar paquete ZIP completo desde el navegador">
+        <span>📦 ZIP</span>
+      </button>
+      <label class="tbtn" title="Cargar un archivo respaldo.json externo">
+        <span>📂 Importar</span>
+        <input type="file" id="inpImportarJson" accept=".json,application/json" hidden>
+      </label>
+      <button type="button" class="tbtn" id="btnPapelera" title="Ver puntos eliminados y restaurarlos si hace falta" hidden>
+        <span>🗑️ Papelera (<b id="cntPapelera">0</b>)</span>
+      </button>
+      <a href="index.html" class="tbtn ghost-link" title="Ir a la vista clásica de celular">Vista móvil</a>
+    </div>
+  </header>
+
+  <!-- Barra de filtros para revisión punto por punto -->
+  <section class="filterbar">
+    <div class="search-box">
+      <span class="search-ic">🔍</span>
+      <input type="search" id="fBuscar" placeholder="Buscar jefe, propietario, informante, miembro, N° medidor, calle, ML…" autocomplete="off">
+    </div>
+
+    <select id="fZona" class="fsel" title="Filtrar por Zona">
+      <option value="">Todas las zonas</option>
+      <option value="1">Zona 1</option>
+      <option value="2">Zona 2</option>
+      <option value="3">Zona 3</option>
+      <option value="0">Fuera de macrolotes (0)</option>
+    </select>
+
+    <select id="fMacrolote" class="fsel" title="Filtrar y centrar en un Macrolote específico">
+      <option value="">Todos los macrolotes</option>
+    </select>
+
+    <select id="fResultado" class="fsel" title="Filtrar por Resultado de la visita">
+      <option value="">Todos los resultados</option>
+      <option value="_efectivas">Efectivas (Completas + Incompletas)</option>
+      <option value="completa">1. Completa</option>
+      <option value="incompleta">2. Incompleta</option>
+      <option value="desocupada">5. Vivienda desocupada</option>
+      <option value="terreno">6. Terreno sin vivienda</option>
+      <option value="nadie">4. Nadie en casa</option>
+      <option value="rechazo">3. Rechazo</option>
+      <option value="_sin">Sin resultado</option>
+    </select>
+
+    <select id="fRevision" class="fsel" title="Filtrar por avance de revisión con comuneros">
+      <option value="">Revisión: Todos</option>
+      <option value="pendiente">⏳ Pendientes de revisar</option>
+      <option value="revisado">✓ Ya revisados con comuneros</option>
+      <option value="borrador">Solo en borrador</option>
+      <option value="sin_punto">⚠️ Sin coordenadas en mapa</option>
+    </select>
+
+    <select id="fColorModo" class="fsel" title="Cómo colorear los puntos en el mapa">
+      <option value="resultado">Color: Resultado visita</option>
+      <option value="revision">Color: Revisado vs Pendiente</option>
+      <option value="medidor">Color: Medidor de agua</option>
+      <option value="higienico">Color: Alcantarillado / Saneamiento</option>
+    </select>
+
+    <button type="button" class="btn-clear-flt" id="btnLimpiarFiltros" hidden>✕ Quitar filtros</button>
+
+    <div class="filter-stats">
+      <span class="pill-stat" id="statVisibles">0 puntos</span>
+      <span class="pill-stat rev" id="statRevisados">✓ 0 revisados</span>
+      <span class="pill-stat pob" id="statPersonas">0 personas</span>
+    </div>
+  </section>
+
+  <!-- Área principal: Mapa grande + Panel lateral de lista y edición -->
+  <main class="workspace" id="workspace">
+    <!-- Mapa -->
+    <section class="map-pane" id="mapPane">
+      <div id="map"></div>
+
+      <!-- Controles sobre el mapa (arriba izquierda) -->
+      <div class="map-overlay-tl">
+        <div class="seg-group" id="segBase">
+          <button type="button" data-base="orto" class="active" title="Ortofoto local de 2,7 cm (funciona sin internet)">Ortofoto</button>
+          <button type="button" data-base="hibrido" title="Ortofoto + Satélite alrededor (requiere internet)">+ Satélite</button>
+          <button type="button" data-base="claro" title="Mapa callejero claro (requiere internet)">Claro</button>
+        </div>
+        <label class="map-chk"><input type="checkbox" id="chkCapaML" checked> Macrolotes</label>
+        <label class="map-chk"><input type="checkbox" id="chkCapaRed" checked> Red actual</label>
+      </div>
+
+      <!-- Controles sobre el mapa (arriba derecha) -->
+      <div class="map-overlay-tr">
+        <button type="button" class="mctrl" id="btnVerTodo" title="Encuadrar todos los puntos visibles">⛶ Ver todo</button>
+        <button type="button" class="mctrl" id="btnTogglePanel" title="Ampliar o reducir el panel derecho">⇄ Ancho panel</button>
+      </div>
+
+      <!-- Banner interactivo para Mover Punto o Crear Nuevo Punto -->
+      <div class="move-banner" id="moveBanner" hidden>
+        <div class="move-banner-info">
+          <strong id="moveBannerTitle">📍 MOVER PUNTO</strong>
+          <span id="moveBannerSub">Haga clic sobre el techo exacto en la ortofoto o arrastre el pin amarillo.</span>
+        </div>
+        <div class="move-banner-actions">
+          <button type="button" class="mbtn confirm" id="btnConfirmMove">✓ Guardar ubicación aquí</button>
+          <button type="button" class="mbtn cancel" id="btnCancelMove">✕ Cancelar</button>
+        </div>
+      </div>
+
+      <!-- Leyenda compacta abajo izquierda -->
+      <div class="map-legend" id="mapLegend"></div>
+    </section>
+
+    <!-- Panel lateral: Lista de puntos y Editor completo -->
+    <aside class="side-pane" id="sidePane">
+      <!-- Pestañas superiores del panel -->
+      <div class="side-tabs">
+        <button type="button" class="stab active" id="tabBtnLista">
+          📋 Lista de puntos <span class="stab-badge" id="badgeLista">0</span>
+        </button>
+        <button type="button" class="stab" id="tabBtnEditor">
+          ✏️ Ficha / Editar punto <span class="stab-badge" id="badgeEditor" hidden>Activo</span>
+        </button>
+      </div>
+
+      <!-- VISTA 1: Lista de puntos filtrados -->
+      <div class="side-body" id="vistaLista">
+        <div class="list-toolbar">
+          <span class="muted-xs">Pase el mouse para resaltar en el mapa · Clic para abrir y editar</span>
+          <select id="selOrden" class="fsel-sm" title="Orden de la lista">
+            <option value="ml">Orden: Macrolote (1→59)</option>
+            <option value="pendientes">Orden: Pendientes primero</option>
+            <option value="recientes">Orden: Última modificación</option>
+            <option value="jefe">Orden: Jefe / Propietario (A→Z)</option>
+            <option value="medidor">Orden: N° de medidor</option>
+          </select>
+        </div>
+        <div id="listaContenedor" class="points-list"></div>
+      </div>
+
+      <!-- VISTA 2: Editor completo del punto seleccionado -->
+      <div class="side-body" id="vistaEditor" hidden>
+        <div id="editorVacio" class="empty-state">
+          <div class="empty-ic">🖱️</div>
+          <h3>Seleccione un punto en el mapa o en la lista</h3>
+          <p>Al pasar el mouse sobre cualquier punto verá su resumen completo (jefe de hogar, propietario, informante, integrantes y medidor). Al hacer clic aquí podrá modificar cualquier dato o mover el punto con precisión.</p>
+        </div>
+
+        <div id="editorActivo" class="editor-wrap" hidden>
+          <!-- Cabecera fija del punto seleccionado -->
+          <div class="editor-header">
+            <div class="ed-nav-row">
+              <button type="button" class="ed-btn-sm" id="btnVolverLista" title="Volver al listado">← Lista</button>
+              <div class="ed-stepper">
+                <button type="button" class="ed-btn-sm" id="btnPrevPt" title="Ir al punto anterior de la lista filtrada">◀ Ant.</button>
+                <span id="lblStepPos" class="step-pos">1 / 1</span>
+                <button type="button" class="ed-btn-sm" id="btnNextPt" title="Ir al siguiente punto de la lista filtrada">Sig. ▶</button>
+              </div>
+              <button type="button" class="ed-btn-sm" id="btnCentrarPt" title="Acercar el mapa a este punto (Zoom máximo)">🎯 Centrar</button>
+            </div>
+
+            <div class="ed-title-row">
+              <div>
+                <h2 id="edTitulo">Macrolote —</h2>
+                <div id="edSubtitulo" class="ed-sub">ID —</div>
+              </div>
+              <span id="edDirtyBadge" class="dirty-badge clean">✓ Guardado</span>
+            </div>
+
+            <div class="ed-actions-row">
+              <button type="button" class="ed-act move" id="btnIniciarMover" title="Mover la ubicación de este punto directamente sobre la ortofoto (Atajo: tecla M)">
+                📍 Mover punto en mapa
+              </button>
+              <button type="button" class="ed-act rev-toggle" id="btnToggleRevisado" title="Marcar o desmarcar este punto como ya verificado con los comuneros">
+                ✓ Marcar revisado
+              </button>
+              <button type="button" class="ed-act save" id="btnGuardarCambios" title="Guardar todos los cambios en disco (Ctrl+S)">
+                💾 Guardar
+              </button>
+            </div>
+
+            <!-- Nota rápida de revisión con comuneros -->
+            <div class="rev-note-box">
+              <input type="text" id="inpNotaRevision" placeholder="Nota de revisión con comuneros (ej. verificado con directiva, corregido medidor…)">
+            </div>
+
+            <!-- Saltos rápidos por sección -->
+            <div class="sec-pills" id="secPills"></div>
+          </div>
+
+          <!-- Cuerpo desplazable del formulario completo -->
+          <div class="editor-form-body" id="editorFormBody"></div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Modal: Buscador del Catastro de usuarios (255 medidores) -->
+  <div class="modal-backdrop" id="modalCatastro" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>💧 Catastro de usuarios · Consulta y cruce con el Censo (255 registros)</h3>
+          <div class="muted-xs">Busque por N° de usuario/medidor, apellidos y nombres, macrolote o calle/pasaje</div>
+        </div>
+        <button type="button" class="icon-close" id="btnCerrarCatastro">✕</button>
+      </div>
+      <div class="modal-search">
+        <input type="search" id="inpBuscarCatastro" placeholder="Ej. 453, GOMEZ MARCELINO, PAILLACHO, PASAJE BALTAZAR…" autocomplete="off">
+      </div>
+      <div class="modal-body" id="tablaCatastroBody"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Papelera de puntos eliminados -->
+  <div class="modal-backdrop" id="modalPapelera" hidden>
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h3>🗑️ Puntos eliminados</h3>
+          <div class="muted-xs">Puede restaurar cualquier punto eliminado por error</div>
+        </div>
+        <button type="button" class="icon-close" id="btnCerrarPapelera">✕</button>
+      </div>
+      <div class="modal-body" id="papeleraBody"></div>
+    </div>
+  </div>
+
+  <!-- Notificación flotante -->
+  <div id="toastBox" class="toast-box" hidden></div>
+
+  <script src="lib/leaflet/leaflet.js"></script>
+  <script src="data/capas.js"></script>
+  <script src="data/formulario.js"></script>
+  <script src="data/catastro_local.js"></script>
+  <script src="js/expr.js"></script>
+  <script src="js/mapa.js"></script>
+  <script src="js/zip.js"></script>
+  <script src="js/exportar.js"></script>
+  <script src="js/revision.js"></script>
+</body>
+</html>

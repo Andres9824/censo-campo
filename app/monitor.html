@@ -1,0 +1,527 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Monitor Censo comunitario</title>
+  <meta name="description" content="Monitoreo en vivo del levantamiento del Censo comunitario: avance, resultados y calidad de ubicación.">
+  <meta name="theme-color" content="#0f172a">
+  <link rel="icon" href="img/icon-192.png">
+  <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <link rel="stylesheet" href="lib/leaflet/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+  <style>
+    html, body { height: 100%; }
+    body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background: #f1f5f9; -webkit-tap-highlight-color: transparent; }
+    .kpi-card { display: flex; align-items: center; gap: .75rem; border-width: 1px; border-radius: 1rem; padding: .6rem .8rem; text-align: left; min-width: 0; transition: transform .15s, box-shadow .15s; }
+    .kpi-card:hover { transform: translateY(-1px); box-shadow: 0 6px 16px -8px rgba(15,23,42,.25); }
+    .kpi-card.is-on { outline: 2px solid #0f172a; outline-offset: 1px; }
+    .tab-btn { flex: 1; display: flex; align-items: center; justify-content: center; gap: .3rem; padding: .7rem .15rem; font-size: .74rem; white-space: nowrap; font-weight: 600; color: #64748b; border-bottom: 2px solid transparent; }
+    .tab-btn.is-active { color: #1d4ed8; border-bottom-color: #2563eb; }
+    .tab-count { font-size: .68rem; background: #e2e8f0; color: #334155; border-radius: 999px; padding: 0 .45rem; min-width: 1.3rem; text-align: center; }
+    .tab-btn.is-active .tab-count { background: #2563eb; color: #fff; }
+    .sub-chip { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .25rem .6rem; font-size: .72rem; font-weight: 600; border: 1px solid #e2e8f0; background: #fff; color: #334155; white-space: nowrap; }
+    .sub-chip.is-on { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .sub-chip i.d { width: .5rem; height: .5rem; border-radius: 999px; display: inline-block; }
+    .map-btn { width: 2.4rem; height: 2.4rem; display: flex; align-items: center; justify-content: center; color: #334155; background: #fff; }
+    .map-btn:hover { background: #f1f5f9; }
+    .map-btn.is-on { background: #2563eb; color: #fff; }
+    .seg { display: flex; background: #fff; border-radius: .75rem; box-shadow: 0 2px 8px rgba(15,23,42,.15); padding: .2rem; gap: .15rem; }
+    .seg button { font-size: .72rem; font-weight: 600; padding: .3rem .6rem; border-radius: .55rem; color: #334155; display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
+    .seg button.is-on { background: #0f172a; color: #fff; }
+    .row-item { display: flex; gap: .7rem; padding: .65rem .8rem; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+    .row-item:hover { background: #f8fafc; }
+    .dot { width: .7rem; height: .7rem; border-radius: 999px; flex: none; margin-top: .3rem; }
+    .flt { height: 2.2rem; border: 1px solid #e2e8f0; border-radius: .65rem; background: #fff; font-size: .8rem; padding: 0 .6rem; color: #1e293b; }
+    .pulse-ring { position: absolute; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 999px; border: 3px solid #2563eb; animation: pr 1.6s ease-out infinite; pointer-events: none; }
+    @keyframes pr { 0% { transform: scale(.4); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
+    .gps-me { width: 16px; height: 16px; border-radius: 999px; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35); }
+    .ml-label { background: transparent; border: 0; box-shadow: none; color: #fff; font-weight: 800; font-size: 12px; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+    .ml-label::before { display: none; }
+    .leaflet-popup-content { margin: 10px 12px; font-size: 13px; line-height: 1.45; }
+    .bar { height: .45rem; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar > div { height: 100%; border-radius: 999px; }
+    #toastStack > div { animation: tin .25s ease-out; }
+    @keyframes tin { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+    @media (max-width: 639px) {
+      #kpis .kpi-card { flex: 0 0 auto; min-width: 9.5rem; padding: .45rem .6rem; }
+      #kpis .kpi-card > div:first-child { width: 2rem; height: 2rem; }
+    }
+    @media (max-width: 767px) {
+      .leaflet-bottom { bottom: calc(52px + env(safe-area-inset-bottom)); }
+      #rightSidebar { position: fixed; left: 0; right: 0; bottom: calc(52px + env(safe-area-inset-bottom)); height: 62vh; border-radius: 1.1rem 1.1rem 0 0; transform: translateY(110%); transition: transform .25s; z-index: 520; border-left: 0; }
+      #rightSidebar.mob-open { transform: none; }
+      body.panel-open .leaflet-bottom, body.panel-open #legend { display: none; }
+    }
+  </style>
+</head>
+<body class="flex flex-col overflow-hidden">
+
+  <!-- Encabezado -->
+  <header class="bg-slate-900 text-white px-3 sm:px-5 py-2 flex items-center justify-between gap-3 shadow-md z-30 shrink-0">
+    <div class="flex items-center gap-3 min-w-0">
+      <div class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center shrink-0"><i class="fa-solid fa-map-location-dot"></i></div>
+      <div class="min-w-0">
+        <div class="font-extrabold leading-tight truncate">Censo comunitario · Monitor en vivo</div>
+        <div class="text-[11px] text-slate-400 truncate">Avance del levantamiento y calidad de ubicación · sin datos personales</div>
+      </div>
+    </div>
+    <div class="hidden md:flex items-center bg-slate-800 rounded-xl text-xs overflow-hidden">
+      <div class="flex items-center gap-2 px-3 py-1.5"><span id="connDot" class="w-2 h-2 rounded-full bg-slate-400"></span><span id="connText">Conectando…</span></div>
+      <div class="flex items-center gap-2 px-3 py-1.5 border-l border-slate-700 text-slate-300"><i class="fa-regular fa-clock"></i>Última sync <b id="lastSync" class="text-white">—</b></div>
+      <div class="flex items-center gap-2 px-3 py-1.5 border-l border-slate-700 text-amber-300 font-semibold"><i class="fa-solid fa-stopwatch"></i>Cada 30 s</div>
+    </div>
+    <div class="flex items-center gap-2 shrink-0">
+      <span id="connDotMobile" class="md:hidden w-2.5 h-2.5 rounded-full bg-slate-400"></span>
+      <button id="btnExport" class="hidden sm:flex items-center gap-2 bg-slate-800 hover:bg-slate-700 text-xs font-semibold px-3 py-2 rounded-lg"><i class="fa-solid fa-file-csv text-emerald-400"></i>Exportar</button>
+      <button id="btnSync" class="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 text-xs font-semibold px-3 py-2 rounded-lg"><i id="syncIcon" class="fa-solid fa-rotate"></i><span class="hidden sm:inline">Sincronizar</span></button>
+    </div>
+  </header>
+
+  <!-- KPIs -->
+  <section id="kpis" class="flex sm:grid sm:grid-cols-3 xl:grid-cols-6 gap-2 px-3 sm:px-5 py-2 bg-white border-b border-slate-200 shrink-0 overflow-x-auto">
+    <button type="button" class="kpi-card bg-slate-50 border-slate-200" data-q="todo" title="Ver todas las visitas">
+      <div class="bg-blue-600/10 text-blue-600 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><i class="fa-solid fa-layer-group text-lg"></i></div>
+      <div class="min-w-0"><div class="text-[11px] font-semibold text-slate-500 truncate">Visitas</div>
+        <div class="flex items-baseline gap-1.5"><span class="text-xl font-extrabold text-slate-900 tabular-nums" id="kTotal">0</span><span class="text-[10px] text-slate-500 font-semibold truncate" id="kTotalSub"></span></div></div>
+    </button>
+    <button type="button" class="kpi-card bg-emerald-50/70 border-emerald-200" data-q="efectivas" title="Filtrar visitas efectivas">
+      <div class="bg-emerald-600/10 text-emerald-600 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><i class="fa-solid fa-clipboard-check text-lg"></i></div>
+      <div class="min-w-0 flex-1"><div class="text-[11px] font-semibold text-emerald-800 truncate">Efectivas</div>
+        <div class="flex items-baseline gap-1.5"><span class="text-xl font-extrabold text-emerald-900 tabular-nums" id="kEf">0</span><span class="text-[10px] font-bold text-emerald-700" id="kEfRate">0%</span></div>
+        <div class="h-1 bg-emerald-100 rounded-full mt-1 overflow-hidden"><div id="kEfBar" class="h-full bg-emerald-500 rounded-full transition-all duration-500" style="width:0%"></div></div></div>
+    </button>
+    <button type="button" class="kpi-card bg-rose-50/70 border-rose-200" data-q="ausentes" title="Filtrar rechazos y ausentes">
+      <div class="bg-rose-600/10 text-rose-600 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><i class="fa-solid fa-user-xmark text-lg"></i></div>
+      <div class="min-w-0"><div class="text-[11px] font-semibold text-rose-800 truncate">Rechazos / Ausentes</div>
+        <div class="flex items-baseline gap-1.5"><span class="text-xl font-extrabold text-rose-900 tabular-nums" id="kAus">0</span><span class="text-[10px] font-semibold text-rose-700 truncate" id="kAusSub"></span></div></div>
+    </button>
+    <button type="button" class="kpi-card bg-amber-50/70 border-amber-200" data-q="alertas" title="Filtrar alertas de ubicación">
+      <div class="bg-amber-500/10 text-amber-600 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><i class="fa-solid fa-satellite-dish text-lg"></i></div>
+      <div class="min-w-0 flex-1"><div class="text-[11px] font-semibold text-amber-800 truncate">Alertas de ubicación</div>
+        <div class="flex items-baseline gap-1.5"><span class="text-xl font-extrabold text-amber-900 tabular-nums" id="kAl">0</span><span class="text-[10px] font-bold text-amber-700" id="kAlRate">0% OK</span></div>
+        <div class="h-1 bg-amber-100 rounded-full mt-1 overflow-hidden"><div id="kAlBar" class="h-full bg-amber-500 rounded-full transition-all duration-500" style="width:0%"></div></div></div>
+    </button>
+    <button type="button" class="kpi-card bg-indigo-50/70 border-indigo-200" data-q="todo" title="Personas registradas en hogares entrevistados">
+      <div class="bg-indigo-600/10 text-indigo-600 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><i class="fa-solid fa-people-group text-lg"></i></div>
+      <div class="min-w-0"><div class="text-[11px] font-semibold text-indigo-800 truncate">Personas censadas</div>
+        <div class="flex items-baseline gap-1.5"><span class="text-xl font-extrabold text-indigo-900 tabular-nums" id="kPer">0</span><span class="text-[10px] font-semibold text-indigo-700 truncate" id="kPerSub"></span></div></div>
+    </button>
+    <button type="button" class="kpi-card bg-sky-50/70 border-sky-200" data-q="todo" title="Margen promedio del GPS de referencia">
+      <div class="bg-sky-600/10 text-sky-600 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"><i class="fa-solid fa-crosshairs text-lg"></i></div>
+      <div class="min-w-0"><div class="text-[11px] font-semibold text-sky-800 truncate">Precisión del GPS</div>
+        <div class="flex items-baseline gap-1.5"><span class="text-xl font-extrabold text-sky-900 tabular-nums whitespace-nowrap" id="kAcc">—</span><span class="text-[10px] font-semibold text-sky-700 truncate" id="kAccSub"></span></div></div>
+    </button>
+  </section>
+
+  <!-- Filtros -->
+  <section class="flex items-center gap-2 px-3 sm:px-5 py-2 bg-white border-b border-slate-200 overflow-x-auto shrink-0">
+    <div class="relative shrink-0"><i class="fa-solid fa-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+      <input id="fBuscar" type="search" placeholder="Macrolote, encuestador o ID" class="flt pl-7 w-56"></div>
+    <select id="fRes" class="flt shrink-0"></select>
+    <select id="fEnc" class="flt shrink-0"></select>
+    <select id="fEst" class="flt shrink-0">
+      <option value="">Finalizadas y en curso</option><option value="finalizada">Solo finalizadas</option><option value="borrador">Solo en curso (borradores)</option></select>
+    <select id="fUbi" class="flt shrink-0">
+      <option value="">Cualquier ubicación</option><option value="ok">Ubicación correcta</option><option value="alerta">Con alerta de ubicación</option>
+      <option value="sin_pin">Sin pin del hogar</option><option value="pin_lejos">Pin lejos del GPS (&gt; 60 m)</option><option value="impreciso">GPS impreciso (&gt; 30 m)</option><option value="sin_gps">Sin GPS de referencia</option></select>
+    <select id="fDia" class="flt shrink-0"></select>
+    <button id="btnLimpiar" class="hidden shrink-0 text-xs font-semibold text-blue-700 px-2"><i class="fa-solid fa-xmark mr-1"></i>Quitar filtros (<span id="nFiltros">0</span>)</button>
+    <span class="shrink-0 ml-auto text-xs font-semibold bg-slate-100 text-slate-700 rounded-full px-3 py-1" id="nVisibles">0 visitas</span>
+  </section>
+
+  <!-- Mapa + panel lateral -->
+  <main class="flex flex-1 min-h-0 relative">
+    <section class="relative flex-1 min-w-0">
+      <div id="map" class="absolute inset-0"></div>
+      <div class="absolute top-3 left-3 z-[450] flex flex-wrap gap-2">
+        <div class="seg" id="segCapas">
+          <button data-capa="orto" class="is-on"><i class="fa-solid fa-image"></i>Ortofoto</button>
+          <button data-capa="sat"><i class="fa-solid fa-earth-americas"></i>Satélite</button>
+          <button data-capa="claro"><i class="fa-solid fa-sun"></i>Claro</button>
+        </div>
+        <div class="seg" id="segModo">
+          <button data-modo="exactos" class="is-on"><i class="fa-solid fa-location-dot"></i>Exactos</button>
+          <button data-modo="agrupados"><i class="fa-solid fa-circle-nodes"></i>Agrupados</button>
+        </div>
+      </div>
+      <div class="absolute top-3 right-3 z-[450] flex flex-col rounded-xl overflow-hidden shadow-lg border border-slate-200 divide-y divide-slate-200">
+        <button class="map-btn" id="btnFit" title="Ver toda la zona"><i class="fa-solid fa-expand"></i></button>
+        <button class="map-btn" id="btnYo" title="Mi ubicación"><i class="fa-solid fa-location-crosshairs"></i></button>
+        <button class="map-btn" id="btnAcc" title="Mostrar margen del GPS"><i class="fa-solid fa-bullseye"></i></button>
+        <button class="map-btn hidden md:flex" id="btnPanel" title="Mostrar u ocultar el panel"><i class="fa-solid fa-table-columns"></i></button>
+      </div>
+      <div id="legend" class="absolute bottom-[4.5rem] md:bottom-4 left-3 z-[400] bg-white/95 backdrop-blur rounded-2xl shadow-xl border border-slate-200 text-xs max-w-[15rem]">
+        <button id="btnLegend" class="w-full flex items-center justify-between gap-3 px-3 py-2 font-bold text-slate-700"><span><i class="fa-solid fa-palette mr-1.5"></i>Simbología</span><i id="legChev" class="fa-solid fa-chevron-down"></i></button>
+        <div id="legBody" class="hidden px-3 pb-3 space-y-1"></div>
+      </div>
+      <div id="toastStack" class="absolute bottom-[4.5rem] md:bottom-4 right-3 z-[600] flex flex-col gap-2 items-end pointer-events-none"></div>
+    </section>
+
+    <aside id="rightSidebar" class="w-full md:w-[340px] lg:w-[390px] xl:w-[430px] bg-white border-l border-slate-200 flex flex-col md:h-full z-30 shadow-lg shrink-0">
+      <div class="flex border-b border-slate-200 shrink-0" role="tablist">
+        <button class="tab-btn is-active" data-tab="alertas"><i class="fa-solid fa-triangle-exclamation"></i>Alertas <span class="tab-count" id="cAlertas">0</span></button>
+        <button class="tab-btn" data-tab="vivo"><i class="fa-solid fa-tower-broadcast"></i>En vivo <span class="tab-count" id="cVivo">0</span></button>
+        <button class="tab-btn" data-tab="equipo"><i class="fa-solid fa-users"></i>Equipo <span class="tab-count" id="cEquipo">0</span></button>
+        <button class="tab-btn" data-tab="avance"><i class="fa-solid fa-chart-simple"></i>Avance</button>
+      </div>
+      <div class="flex-1 min-h-0 overflow-y-auto" id="tabBody"></div>
+    </aside>
+  </main>
+
+  <!-- Navegación móvil -->
+  <nav id="mobNav" class="md:hidden fixed bottom-0 left-0 right-0 z-[530] bg-slate-900 border-t border-slate-800 text-slate-400 flex items-stretch justify-around px-1 h-[52px]" style="padding-bottom: env(safe-area-inset-bottom);">
+    <button data-mob="mapa" class="flex-1 flex flex-col items-center justify-center text-[10px] gap-0.5 text-white"><i class="fa-solid fa-map text-base"></i>Mapa</button>
+    <button data-mob="alertas" class="flex-1 flex flex-col items-center justify-center text-[10px] gap-0.5 relative"><i class="fa-solid fa-triangle-exclamation text-base"></i>Alertas<span id="mBadge" class="absolute top-1 right-[22%] bg-amber-500 text-white text-[9px] font-bold rounded-full px-1.5 hidden">0</span></button>
+    <button data-mob="vivo" class="flex-1 flex flex-col items-center justify-center text-[10px] gap-0.5"><i class="fa-solid fa-tower-broadcast text-base"></i>En vivo</button>
+    <button data-mob="equipo" class="flex-1 flex flex-col items-center justify-center text-[10px] gap-0.5"><i class="fa-solid fa-users text-base"></i>Equipo</button>
+    <button data-mob="avance" class="flex-1 flex flex-col items-center justify-center text-[10px] gap-0.5"><i class="fa-solid fa-chart-simple text-base"></i>Avance</button>
+  </nav>
+
+  <script src="lib/leaflet/leaflet.js"></script>
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <script src="data/capas.js"></script>
+  <script src="data/formulario.js"></script>
+  <script src="data/config.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    const $ = s => document.querySelector(s);
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const num = v => { const t = String(v ?? '').trim().replace(/\s/g, '').replace(',', '.'); if (t === '') return null; const n = Number(t); return isNaN(n) ? null : n; };
+    const RES = Object.fromEntries((FORM.choices.resultado || []).map(c => [c.name, c.label.replace(/^\d+\.\s*/, '')]));
+    const RES_COLOR = { completa: '#16a34a', incompleta: '#eab308', rechazo: '#dc2626', nadie: '#7c3aed', desocupada: '#64748b', terreno: '#a16207', '': '#94a3b8' };
+    const ZC = { 1: '#ff6f61', 2: '#35d07f', 3: '#4da6ff' };
+    const ZONA = (window.CONFIG && CONFIG.zonas) || { 1: 'Zona 1', 2: 'Zona 2', 3: 'Zona 3' };
+    const UBI = {
+      sin_pin: { t: 'Sin pin del hogar', c: '#dc2626', nivel: 'grave', d: 'No se ubicó el hogar en el mapa.' },
+      pin_lejos: { t: 'Pin lejos del GPS', c: '#f97316', nivel: 'alerta', d: 'El pin está a más de 60 m de donde estaba el encuestador.' },
+      impreciso: { t: 'GPS impreciso', c: '#f59e0b', nivel: 'alerta', d: 'El GPS de referencia tenía un margen mayor a 30 m.' },
+      sin_gps: { t: 'Sin GPS de referencia', c: '#94a3b8', nivel: 'info', d: 'Pin puesto a mano sin lectura de GPS (permitido).' },
+      ok: { t: 'Ubicación correcta', c: '#16a34a', nivel: 'ok', d: '' },
+    };
+    const INTERVALO = 30000;
+
+    // ---------- estado
+    let datos = [], personas = { total: 0, h: 0, m: 0, conadis: 0 }, vistos = null, nuevos = new Map();
+    const F = { q: '', res: '', enc: '', est: '', ubi: '', dia: '', rapido: '' };
+    let tab = 'alertas', subAlerta = '', modo = 'exactos', verAcc = false;
+
+    function fecha(s) {   // "2026-11-20 9:48:17" o ISO
+      if (!s) return null; const m = String(s).match(/(\d{4})-(\d{2})-(\d{2})[ T](\d{1,2}):(\d{2})(?::(\d{2}))?/);
+      return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
+    }
+    const hhmm = d => d ? d.toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' }) : '—';
+    const diaTxt = iso => new Date(iso + 'T12:00:00').toLocaleDateString('es-EC', { weekday: 'short', day: 'numeric', month: 'short' });
+    function preparar(r) {
+      const lat = num(r.lat), lon = num(r.lon), prec = num(r.precision), dist = num(r.distancia);
+      let ubi = 'ok';
+      // si el GPS era impreciso, la distancia al pin no dice nada: la causa es el GPS
+      if (!lat || !lon) ubi = 'sin_pin'; else if (prec !== null && prec > 30) ubi = 'impreciso'; else if (dist !== null && dist > 60) ubi = 'pin_lejos'; else if (prec === null) ubi = 'sin_gps';
+      const mod = fecha(r.modificado) || fecha(r.recibido);
+      return Object.assign({}, r, { lat, lon, prec, dist, ubi, mod, dia: r.dia || (mod ? mod.toISOString().slice(0, 10) : ''), fin: r.estado === 'finalizada',
+        efectiva: r.resultado === 'completa' || r.resultado === 'incompleta', ausente: r.resultado === 'rechazo' || r.resultado === 'nadie' });
+    }
+    const alerta = r => r.ubi === 'sin_pin' || r.ubi === 'pin_lejos' || r.ubi === 'impreciso';
+
+    // ---------- mapa
+    const area = L.latLngBounds(CAPAS.bounds);
+    const map = L.map('map', { zoomControl: false, attributionControl: true, maxZoom: 21, minZoom: 12, preferCanvas: false }).fitBounds(area);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+    const capas = {
+      sat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 21, maxNativeZoom: 19, attribution: 'Esri World Imagery' }),
+      claro: L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 21, maxNativeZoom: 19, attribution: '© OpenStreetMap · © CARTO' }),
+      orto: L.tileLayer('tiles/{z}/{x}/{y}.webp', { minZoom: 14, maxNativeZoom: 20, maxZoom: 21, bounds: area.pad(0.08), errorTileUrl: 'img/vacio.png', attribution: 'Ortofoto del proyecto' }),
+    };
+    function ponerCapa(c) {
+      Object.values(capas).forEach(l => map.removeLayer(l));
+      if (c === 'orto') { capas.sat.addTo(map); capas.orto.addTo(map); } else capas[c].addTo(map);
+      document.querySelectorAll('#segCapas button').forEach(b => b.classList.toggle('is-on', b.dataset.capa === c));
+    }
+    ponerCapa('orto');
+    L.geoJSON(CAPAS.limite, { style: { color: '#fff', weight: 1.6, dashArray: '6 6', fill: false, opacity: .85 }, interactive: false }).addTo(map);
+    L.geoJSON(CAPAS.macrolotes, { style: { color: '#111', weight: 5, opacity: .4, fill: false }, interactive: false }).addTo(map);
+    const ml = L.geoJSON(CAPAS.macrolotes, {
+      style: f => ({ color: ZC[f.properties.zona], weight: 2.4, fillColor: ZC[f.properties.zona], fillOpacity: .06, opacity: 1 }), interactive: false,
+      onEachFeature: (f, l) => l.bindTooltip(String(f.properties.n), { permanent: true, direction: 'center', className: 'ml-label' }) }).addTo(map);
+    if (CAPAS.red) L.geoJSON(CAPAS.red, { style: { color: '#f2e2a9', weight: 1.2, opacity: .7 }, interactive: false }).addTo(map);
+    const etiquetas = () => { const s = map.getZoom() >= 17; ml.eachLayer(l => l.getTooltip() && l.getTooltip().setOpacity(s ? 1 : 0)); };
+    map.on('zoomend', etiquetas); etiquetas();
+    let grupo = L.layerGroup().addTo(map), accCapa = L.layerGroup().addTo(map), marcas = new Map();
+    function crearGrupo() {
+      map.removeLayer(grupo);
+      grupo = modo === 'agrupados' ? L.markerClusterGroup({ showCoverageOnHover: false, maxClusterRadius: 45, spiderfyOnMaxZoom: true }) : L.layerGroup();
+      grupo.addTo(map);
+    }
+    function popup(r) {
+      const u = UBI[r.ubi];
+      return `<div style="min-width:190px"><div style="font-weight:800;font-size:14px">Macrolote ${esc(r.macrolote || '—')}</div>
+        <div style="color:#64748b;font-size:12px;margin-bottom:6px">${esc(ZONA[r.zona] || 'Fuera de las zonas')} · ID ${esc(r.k)}</div>
+        <div><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${RES_COLOR[r.resultado] || '#94a3b8'};margin-right:6px"></span><b>${esc(RES[r.resultado] || 'Sin resultado (en curso)')}</b> · ${r.fin ? 'finalizada' : 'en curso'}</div>
+        ${r.personas && r.efectiva ? `<div>${esc(r.personas)} personas en el hogar</div>` : ''}
+        <div style="margin-top:6px"><i class="fa-solid fa-user" style="color:#64748b;margin-right:5px"></i>${esc(r.encuestador || '—')}</div>
+        <div><i class="fa-regular fa-clock" style="color:#64748b;margin-right:5px"></i>${r.mod ? r.mod.toLocaleString('es-EC', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</div>
+        <div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:${u.nivel === 'ok' ? '#f0fdf4' : u.nivel === 'info' ? '#f8fafc' : '#fffbeb'}">
+          <b style="color:${u.c}">${esc(u.t)}</b><br><span style="color:#475569;font-size:12px">Pin ${r.metodo === 'gps' ? 'en la ubicación del GPS' : 'puesto a mano'}${r.prec !== null ? ` · GPS ± ${Math.round(r.prec)} m` : ''}${r.dist !== null ? ` · a ${Math.round(r.dist)} m del GPS` : ''}</span></div></div>`;
+    }
+    function pintarMapa(lista) {
+      crearGrupo(); accCapa.clearLayers(); marcas.clear();
+      lista.forEach(r => {
+        if (!r.lat || !r.lon) return;
+        const col = RES_COLOR[r.resultado] || '#94a3b8', warn = alerta(r);
+        const mk = L.circleMarker([r.lat, r.lon], { radius: 8, weight: warn ? 3.5 : (r.fin ? 2 : 3), color: warn ? '#f59e0b' : (r.fin ? '#fff' : col), fillColor: r.fin ? col : '#fff', fillOpacity: 1 })
+          .bindPopup(popup(r));
+        grupo.addLayer(mk); marcas.set(r.k, mk);
+        if (verAcc && r.prec) L.circle([r.lat, r.lon], { radius: r.prec, color: r.prec > 30 ? '#f59e0b' : '#3b82f6', weight: 1, fillOpacity: .08, interactive: false }).addTo(accCapa);
+        if (nuevos.has(r.k)) L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', iconSize: [0, 0], html: '<div class="pulse-ring"></div>' }), interactive: false }).addTo(accCapa);
+      });
+    }
+    function volarA(k) {
+      const r = datos.find(x => x.k === k); if (!r || !r.lat) return toast('Esta visita no tiene pin en el mapa.', 'warn');
+      if (window.innerWidth < 768) mostrarPanel(false);
+      map.flyTo([r.lat, r.lon], 19, { duration: .8 });
+      const mk = marcas.get(k);
+      if (mk) setTimeout(() => { if (modo === 'agrupados') grupo.zoomToShowLayer(mk, () => mk.openPopup()); else mk.openPopup(); }, 850);
+    }
+
+    // ---------- filtros
+    function filtrar() {
+      const q = F.q.trim().toLowerCase();
+      return datos.filter(r => {
+        if (q && !q.split(/\s+/).every(w => `${r.k} ${r.macrolote} ml${r.macrolote} macrolote ${r.macrolote} ${r.encuestador}`.toLowerCase().includes(w))) return false;
+        if (F.res === 'efectivas' ? !r.efectiva : F.res === 'ausentes' ? !r.ausente : F.res === '_sin' ? r.resultado : (F.res && r.resultado !== F.res)) return false;
+        if (F.enc && r.encuestador !== F.enc) return false;
+        if (F.est && (F.est === 'finalizada' ? !r.fin : r.fin)) return false;
+        if (F.ubi === 'alerta' ? !alerta(r) : (F.ubi && r.ubi !== F.ubi)) return false;
+        if (F.dia && r.dia !== F.dia) return false;
+        return true;
+      });
+    }
+    function opcionesFiltros() {
+      const enc = [...new Set(datos.map(r => r.encuestador).filter(Boolean))].sort();
+      const dias = [...new Set(datos.map(r => r.dia).filter(Boolean))].sort();
+      const set = (sel, html) => { const v = sel.value; sel.innerHTML = html; sel.value = v; if (sel.value !== v) sel.value = ''; };
+      set($('#fRes'), '<option value="">Cualquier resultado</option><option value="efectivas">Efectivas (completas e incompletas)</option><option value="ausentes">Rechazos y nadie en casa</option>' +
+        Object.keys(RES).map(k => `<option value="${k}">${esc(RES[k])}</option>`).join('') + '<option value="_sin">Sin resultado (en curso)</option>');
+      set($('#fEnc'), '<option value="">Todo el equipo</option>' + enc.map(e => `<option value="${esc(e)}">${esc(e)}</option>`).join(''));
+      set($('#fDia'), '<option value="">Todo el periodo</option>' + dias.map(d => `<option value="${d}">${esc(diaTxt(d))}</option>`).join(''));
+    }
+    function contarFiltros() { return ['q', 'res', 'enc', 'est', 'ubi', 'dia'].filter(k => F[k]).length; }
+
+    // ---------- pintar todo
+    function pintar() {
+      const lista = filtrar();
+      // KPIs (sobre el filtro activo)
+      const tot = lista.length, ef = lista.filter(r => r.efectiva).length, aus = lista.filter(r => r.ausente), al = lista.filter(alerta).length;
+      const mls = new Set(lista.map(r => r.macrolote).filter(m => m && m !== '0')).size, totML = CAPAS.macrolotes.features.length;
+      $('#kTotal').textContent = tot; $('#kTotalSub').textContent = `${mls}/${totML} macrolotes`;
+      $('#kEf').textContent = ef; const pe = tot ? Math.round(100 * ef / tot) : 0; $('#kEfRate').textContent = pe + '%'; $('#kEfBar').style.width = pe + '%';
+      $('#kAus').textContent = aus.length; $('#kAusSub').textContent = `${aus.filter(r => r.resultado === 'rechazo').length} rechazos · ${aus.filter(r => r.resultado === 'nadie').length} nadie`;
+      const conPin = lista.filter(r => r.lat).length, okp = tot ? Math.round(100 * (tot - al) / tot) : 0;
+      $('#kAl').textContent = al; $('#kAlRate').textContent = okp + '% OK'; $('#kAlBar').style.width = okp + '%';
+      $('#kPer').textContent = personas.total; $('#kPerSub').textContent = `${personas.h} H · ${personas.m} M · ${personas.conadis} CONADIS`;
+      const precs = lista.map(r => r.prec).filter(p => p !== null);
+      const ord = [...precs].sort((a, b) => a - b), med = ord.length ? (ord.length % 2 ? ord[(ord.length - 1) / 2] : (ord[ord.length / 2 - 1] + ord[ord.length / 2]) / 2) : null;
+      $('#kAcc').textContent = med !== null ? `± ${med.toFixed(1)} m` : '—';
+      $('#kAccSub').textContent = `mediana · ${precs.filter(p => p <= 30).length}/${precs.length} ≤ 30 m`;
+      document.querySelectorAll('.kpi-card').forEach(b => b.classList.toggle('is-on', !!F.rapido && b.dataset.q === F.rapido));
+      // filtros
+      const nf = contarFiltros(); $('#btnLimpiar').classList.toggle('hidden', !nf); $('#nFiltros').textContent = nf;
+      $('#nVisibles').textContent = `${tot} visita${tot === 1 ? '' : 's'}`;
+      pintarMapa(lista);
+      $('#cAlertas').textContent = lista.filter(alerta).length; $('#cVivo').textContent = lista.length;
+      $('#cEquipo').textContent = new Set(lista.map(r => r.encuestador)).size;
+      const mb = $('#mBadge'); const na = lista.filter(alerta).length; mb.textContent = na; mb.classList.toggle('hidden', !na);
+      pintarTab(lista);
+      leyenda(lista);
+    }
+
+    function filaVisita(r, extra = '') {
+      const u = UBI[r.ubi];
+      return `<div class="row-item" data-k="${esc(r.k)}">
+        <span class="dot" style="background:${r.fin ? (RES_COLOR[r.resultado] || '#94a3b8') : '#fff'};box-shadow:0 0 0 2px ${RES_COLOR[r.resultado] || '#94a3b8'}"></span>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2"><b class="text-sm text-slate-900">Macrolote ${esc(r.macrolote || '—')}</b>
+            ${nuevos.has(r.k) ? '<span class="text-[10px] font-bold bg-blue-600 text-white rounded-full px-1.5">NUEVA</span>' : ''}
+            <span class="text-[10px] text-slate-400 font-mono">${esc(r.k)}</span><span class="ml-auto text-[11px] text-slate-500 tabular-nums">${hhmm(r.mod)}</span></div>
+          <div class="text-xs text-slate-600">${esc(RES[r.resultado] || 'Sin resultado')} · ${r.fin ? 'finalizada' : 'en curso'} · ${esc(r.encuestador || '—')}</div>
+          ${extra || (u.nivel !== 'ok' ? `<div class="text-[11px] font-semibold mt-0.5" style="color:${u.c}">${esc(u.t)}</div>` : '')}
+        </div></div>`;
+    }
+    function pintarTab(lista) {
+      const body = $('#tabBody'); const y = body.scrollTop; let html = '';
+      if (tab === 'alertas') {
+        const al = lista.filter(r => r.ubi !== 'ok');
+        const cnt = k => al.filter(r => r.ubi === k).length;
+        const chips = [['', 'Todas', null, al.filter(alerta).length], ['sin_pin', UBI.sin_pin.t, UBI.sin_pin.c, cnt('sin_pin')], ['pin_lejos', 'Pin lejos', UBI.pin_lejos.c, cnt('pin_lejos')], ['impreciso', 'GPS impreciso', UBI.impreciso.c, cnt('impreciso')], ['sin_gps', 'Sin GPS', UBI.sin_gps.c, cnt('sin_gps')]];
+        const sel = subAlerta ? al.filter(r => r.ubi === subAlerta) : al.filter(alerta);
+        html = `<div class="px-3 py-2 flex gap-1.5 overflow-x-auto border-b border-slate-100 sticky top-0 bg-white z-10">${chips.map(([k, t, c, n]) =>
+          `<button class="sub-chip${subAlerta === k ? ' is-on' : ''}" data-sub="${k}">${c ? `<i class="d" style="background:${c}"></i>` : ''}${esc(t)} <b>${n}</b></button>`).join('')}</div>
+          <div class="px-3 py-2 text-[11px] text-slate-500">${esc(subAlerta ? UBI[subAlerta].d : 'Visitas cuya ubicación conviene revisar con el encuestador. «Sin GPS» es solo informativo: el pin manual es válido.')}</div>` +
+          (sel.length ? [...sel].sort((a, b) => (b.mod || 0) - (a.mod || 0)).map(r => filaVisita(r, `<div class="text-[11px] font-semibold mt-0.5" style="color:${UBI[r.ubi].c}">${esc(UBI[r.ubi].t)}${r.dist !== null ? ` · ${Math.round(r.dist)} m del GPS` : ''}${r.prec !== null ? ` · GPS ± ${Math.round(r.prec)} m` : ''}</div>`)).join('')
+            : '<div class="p-6 text-center text-sm text-slate-500"><i class="fa-solid fa-circle-check text-emerald-500 text-2xl mb-2 block"></i>Sin alertas con este filtro.</div>');
+      } else if (tab === 'vivo') {
+        const sel = [...lista].sort((a, b) => (b.mod || 0) - (a.mod || 0)).slice(0, 150);
+        html = `<div class="px-3 py-2 text-[11px] text-slate-500 border-b border-slate-100">Últimos cambios primero. Toque una visita para verla en el mapa.</div>` +
+          (sel.length ? sel.map(r => filaVisita(r)).join('') : '<div class="p-6 text-center text-sm text-slate-500">Aún no llegan visitas.</div>');
+      } else if (tab === 'equipo') {
+        const g = {}; lista.forEach(r => { const k = r.encuestador || '—'; const o = g[k] = g[k] || { n: 0, ef: 0, fin: 0, al: 0, ult: null, hoy: 0 };
+          o.n++; if (r.efectiva) o.ef++; if (r.fin) o.fin++; if (alerta(r)) o.al++; if (!o.ult || (r.mod && r.mod > o.ult)) o.ult = r.mod; });
+        const filas = Object.entries(g).sort((a, b) => b[1].n - a[1].n);
+        const max = Math.max(1, ...filas.map(f => f[1].n));
+        html = `<div class="px-3 py-2 text-[11px] text-slate-500 border-b border-slate-100">Visitas por encuestador, efectividad y alertas de ubicación. Toque para filtrar.</div>` +
+          filas.map(([k, o], i) => { const pe = Math.round(100 * o.ef / o.n), pa = Math.round(100 * (o.n - o.al) / o.n);
+            return `<div class="row-item" data-enc="${esc(k)}"><div class="w-6 text-center text-xs font-bold text-slate-400 pt-0.5">${i + 1}</div>
+              <div class="min-w-0 flex-1"><div class="flex items-center gap-2"><b class="text-sm truncate">${esc(k)}</b><span class="ml-auto text-sm font-extrabold tabular-nums">${o.n}</span></div>
+              <div class="bar my-1"><div style="width:${100 * o.n / max}%;background:#2563eb"></div></div>
+              <div class="text-[11px] text-slate-600 flex flex-wrap gap-x-3"><span><b class="text-emerald-700">${pe}%</b> efectivas</span><span><b class="${pa >= 90 ? 'text-emerald-700' : 'text-amber-700'}">${pa}%</b> ubicación OK</span><span>${o.n - o.fin} en curso</span><span>última ${hhmm(o.ult)}</span></div></div></div>`; }).join('');
+      } else {
+        const cub = { 1: new Set(), 2: new Set(), 3: new Set() }, vz = { 1: 0, 2: 0, 3: 0 };
+        lista.forEach(r => { const z = num(r.zona); if (cub[z]) { vz[z]++; if (r.macrolote && r.macrolote !== '0') cub[z].add(r.macrolote); } });
+        const zonas = [1, 2, 3].map(z => { const t = CAPAS.macrolotes.features.filter(f => f.properties.zona === z).length, c = cub[z].size;
+          return `<div class="mb-3"><div class="flex text-xs mb-1"><b><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${ZC[z]};margin-right:6px"></span>${ZONA[z]}</b><span class="ml-auto text-slate-600"><b>${c}/${t}</b> macrolotes · ${vz[z]} visitas</span></div><div class="bar"><div style="width:${t ? 100 * c / t : 0}%;background:${ZC[z]}"></div></div></div>`; }).join('');
+        const rc = {}; lista.forEach(r => rc[r.resultado || ''] = (rc[r.resultado || ''] || 0) + 1);
+        const maxr = Math.max(1, ...Object.values(rc));
+        const res = [...Object.keys(RES), ''].filter(k => rc[k]).map(k => `<div class="mb-2"><div class="flex text-xs mb-1"><span><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${RES_COLOR[k]};margin-right:6px"></span>${esc(RES[k] || 'Sin resultado (en curso)')}</span><span class="ml-auto font-bold tabular-nums">${rc[k]} <span class="font-normal text-slate-500">${Math.round(100 * rc[k] / lista.length)}%</span></span></div><div class="bar"><div style="width:${100 * rc[k] / maxr}%;background:#0f172a"></div></div></div>`).join('');
+        const dc = {}; lista.forEach(r => { if (r.dia) dc[r.dia] = (dc[r.dia] || 0) + 1; }); const maxd = Math.max(1, ...Object.values(dc));
+        const dias = Object.keys(dc).sort().map(d => `<div class="mb-2"><div class="flex text-xs mb-1"><span>${esc(diaTxt(d))}</span><span class="ml-auto font-bold tabular-nums">${dc[d]}</span></div><div class="bar"><div style="width:${100 * dc[d] / maxd}%;background:#2563eb"></div></div></div>`).join('');
+        html = `<div class="p-4 space-y-5"><div><div class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Avance por zona</div>${zonas}</div>
+          <div><div class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Resultado de las visitas</div>${res || '<span class="text-sm text-slate-500">Sin datos.</span>'}</div>
+          <div><div class="text-xs font-bold uppercase tracking-wide text-slate-500 mb-2">Visitas por día</div>${dias || '<span class="text-sm text-slate-500">Sin datos.</span>'}</div>
+          <div class="grid grid-cols-2 gap-2 text-center">
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2"><div class="text-lg font-extrabold">${personas.h}</div><div class="text-[11px] text-slate-500">hombres</div></div>
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2"><div class="text-lg font-extrabold">${personas.m}</div><div class="text-[11px] text-slate-500">mujeres</div></div>
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2"><div class="text-lg font-extrabold">${personas.conadis}</div><div class="text-[11px] text-slate-500">con carnet CONADIS</div></div>
+            <div class="rounded-xl bg-slate-50 border border-slate-200 p-2"><div class="text-lg font-extrabold">${personas.total}</div><div class="text-[11px] text-slate-500">personas en total</div></div></div>
+          <div class="text-[11px] text-slate-400">Las cifras de población son de todo el levantamiento (no cambian con los filtros).</div></div>`;
+      }
+      body.innerHTML = html; body.scrollTop = y;
+    }
+    function leyenda(lista) {
+      const rc = {}; lista.forEach(r => rc[r.resultado || ''] = (rc[r.resultado || ''] || 0) + 1);
+      $('#legBody').innerHTML = '<div class="font-semibold text-slate-500 pt-1">Resultado de la visita</div>' +
+        [...Object.keys(RES), ''].map(k => `<div class="flex items-center gap-2"><span style="width:10px;height:10px;border-radius:50%;background:${RES_COLOR[k]}"></span>${esc(RES[k] || 'Sin resultado')}<span class="ml-auto text-slate-400">${rc[k] || 0}</span></div>`).join('') +
+        `<div class="font-semibold text-slate-500 pt-2">Estado</div>
+        <div class="flex items-center gap-2"><span style="width:10px;height:10px;border-radius:50%;background:#16a34a;box-shadow:0 0 0 2px #fff,0 0 0 3px #cbd5e1"></span>Finalizada</div>
+        <div class="flex items-center gap-2"><span style="width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #16a34a"></span>En curso (borrador)</div>
+        <div class="flex items-center gap-2"><span style="width:10px;height:10px;border-radius:50%;background:#16a34a;box-shadow:0 0 0 3px #f59e0b"></span>Con alerta de ubicación</div>
+        <div class="font-semibold text-slate-500 pt-2">Zonas</div>` +
+        [1, 2, 3].map(z => `<div class="flex items-center gap-2"><span style="width:14px;height:3px;background:${ZC[z]};box-shadow:0 0 0 1px #333"></span>${ZONA[z]}</div>`).join('');
+    }
+
+    // ---------- datos
+    let cargando = false;
+    async function cargar(manual) {
+      if (cargando) return; cargando = true; $('#syncIcon').classList.add('fa-spin');
+      try {
+        const r = await fetch(CONFIG.servidor, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion: 'monitor' }), redirect: 'follow' });
+        const js = await r.json(); if (!js.ok) throw new Error(js.error || 'Error del servidor');
+        const nuevosDatos = js.encuestas.map(preparar);
+        const ahora = Date.now();
+        if (vistos) {
+          const llegaron = nuevosDatos.filter(r => !vistos.has(r.k));
+          llegaron.forEach(r => nuevos.set(r.k, ahora));
+          if (llegaron.length === 1) toast(`Nueva visita: macrolote ${llegaron[0].macrolote || '—'} · ${llegaron[0].encuestador || ''}`, 'new');
+          else if (llegaron.length > 1) toast(`${llegaron.length} visitas nuevas`, 'new');
+        }
+        for (const [k, t] of nuevos) if (ahora - t > 120000) nuevos.delete(k);
+        vistos = new Set(nuevosDatos.map(r => r.k));
+        const primera = !datos.length;
+        personas = js.personas || personas; datos = nuevosDatos;
+        opcionesFiltros(); pintar();
+        if (primera) { const pts = datos.filter(r => r.lat).map(r => [r.lat, r.lon]); if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 18 }); }
+        estado(true);
+        if (manual) toast('Datos actualizados.', 'ok');
+      } catch (e) {
+        estado(false); toast('No se pudo conectar con el servidor. Se reintenta en 30 s.', 'err');
+      } finally { cargando = false; $('#syncIcon').classList.remove('fa-spin'); }
+    }
+    function estado(ok) {
+      const c = ok ? 'bg-emerald-400' : 'bg-rose-500';
+      ['#connDot', '#connDotMobile'].forEach(s => { const el = $(s); el.className = el.className.replace(/bg-\S+/, c); });
+      $('#connText').textContent = ok ? 'En vivo' : 'Sin conexión';
+      if (ok) $('#lastSync').textContent = new Date().toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+    function toast(msg, tipo) {
+      const col = { ok: 'bg-emerald-600', err: 'bg-rose-600', warn: 'bg-amber-600', new: 'bg-blue-600' }[tipo] || 'bg-slate-800';
+      const ic = { ok: 'fa-circle-check', err: 'fa-circle-xmark', warn: 'fa-triangle-exclamation', new: 'fa-bell' }[tipo] || 'fa-circle-info';
+      const d = document.createElement('div'); d.className = `${col} text-white text-xs font-semibold rounded-xl shadow-lg px-3 py-2 flex items-center gap-2 max-w-[18rem]`;
+      d.innerHTML = `<i class="fa-solid ${ic}"></i><span>${esc(msg)}</span>`; $('#toastStack').appendChild(d);
+      setTimeout(() => d.remove(), tipo === 'new' ? 6000 : 3500);
+    }
+
+    // ---------- exportar lo filtrado (CSV, sin datos personales)
+    function exportar() {
+      const lista = filtrar(); if (!lista.length) return toast('No hay visitas con este filtro.', 'warn');
+      const cols = [['codigo', r => r.k], ['estado', r => r.estado], ['resultado', r => RES[r.resultado] || ''], ['macrolote', r => r.macrolote], ['zona', r => r.zona], ['encuestador', r => r.encuestador],
+        ['latitud', r => r.lat ?? ''], ['longitud', r => r.lon ?? ''], ['metodo_pin', r => r.metodo], ['gps_precision_m', r => r.prec ?? ''], ['distancia_pin_gps_m', r => r.dist ?? ''],
+        ['ubicacion', r => UBI[r.ubi].t], ['personas', r => r.personas], ['dia', r => r.dia], ['ultima_modificacion', r => r.mod ? r.mod.toLocaleString('es-EC') : '']];
+      const cel = v => { const s = String(v ?? ''); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const csv = '﻿' + [cols.map(c => c[0]).join(','), ...lista.map(r => cols.map(c => cel(c[1](r))).join(','))].join('\r\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      a.download = `monitor_censo_comunitario_${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    }
+
+    // ---------- panel móvil
+    function mostrarPanel(on) {
+      if (window.innerWidth >= 768) { $('#rightSidebar').classList.toggle('md:hidden', !on); setTimeout(() => map.invalidateSize(), 220); return; }
+      $('#rightSidebar').classList.toggle('mob-open', on); document.body.classList.toggle('panel-open', on);
+    }
+    function irTab(t) {
+      tab = t; document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('is-active', b.dataset.tab === t));
+      document.querySelectorAll('#mobNav button').forEach(b => b.classList.toggle('text-white', b.dataset.mob === t));
+      pintarTab(filtrar()); $('#tabBody').scrollTop = 0;
+    }
+
+    // ---------- eventos
+    document.querySelectorAll('#segCapas button').forEach(b => b.onclick = () => ponerCapa(b.dataset.capa));
+    document.querySelectorAll('#segModo button').forEach(b => b.onclick = () => { modo = b.dataset.modo; document.querySelectorAll('#segModo button').forEach(x => x.classList.toggle('is-on', x === b)); pintarMapa(filtrar()); });
+    $('#btnFit').onclick = () => map.flyToBounds(area, { duration: .7 });
+    $('#btnAcc').onclick = () => { verAcc = !verAcc; $('#btnAcc').classList.toggle('is-on', verAcc); pintarMapa(filtrar()); };
+    let panelVisible = true; $('#btnPanel').onclick = () => { panelVisible = !panelVisible; mostrarPanel(panelVisible); $('#btnPanel').classList.toggle('is-on', !panelVisible); };
+    let yo = null, yoW = null;
+    $('#btnYo').onclick = () => {
+      if (!navigator.geolocation) return toast('Este navegador no permite usar el GPS.', 'warn');
+      if (yoW !== null) { navigator.geolocation.clearWatch(yoW); yoW = null; if (yo) { yo.remove(); yo = null; } $('#btnYo').classList.remove('is-on'); return; }
+      $('#btnYo').classList.add('is-on'); let primera = true;
+      yoW = navigator.geolocation.watchPosition(p => {
+        const ll = [p.coords.latitude, p.coords.longitude];
+        if (!yo) yo = L.marker(ll, { icon: L.divIcon({ className: '', iconSize: [16, 16], iconAnchor: [8, 8], html: '<div class="gps-me"></div>' }), zIndexOffset: 900 }).addTo(map); else yo.setLatLng(ll);
+        if (primera) { primera = false; if (area.pad(0.2).contains(ll)) map.flyTo(ll, 18); else toast('Usted está fuera de la zona del censo.', 'warn'); }
+      }, e => toast('Sin GPS: ' + e.message, 'warn'), { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 });
+    };
+    $('#btnLegend').onclick = () => { const h = $('#legBody').classList.toggle('hidden'); $('#legChev').className = 'fa-solid fa-chevron-' + (h ? 'down' : 'up'); };
+    $('#btnSync').onclick = () => cargar(true);
+    $('#btnExport').onclick = exportar;
+    $('#fBuscar').oninput = e => { F.q = e.target.value; F.rapido = ''; pintar(); };
+    [['#fRes', 'res'], ['#fEnc', 'enc'], ['#fEst', 'est'], ['#fUbi', 'ubi'], ['#fDia', 'dia']].forEach(([s, k]) => $(s).onchange = e => { F[k] = e.target.value; F.rapido = ''; pintar(); });
+    $('#btnLimpiar').onclick = () => { Object.keys(F).forEach(k => F[k] = ''); ['#fBuscar', '#fRes', '#fEnc', '#fEst', '#fUbi', '#fDia'].forEach(s => $(s).value = ''); pintar(); };
+    document.querySelectorAll('.kpi-card').forEach(b => b.onclick = () => {
+      const q = b.dataset.q; Object.keys(F).forEach(k => F[k] = ''); ['#fBuscar', '#fRes', '#fEnc', '#fEst', '#fUbi', '#fDia'].forEach(s => $(s).value = '');
+      if (q === 'efectivas') { F.res = 'efectivas'; $('#fRes').value = 'efectivas'; }
+      if (q === 'ausentes') { F.res = 'ausentes'; $('#fRes').value = 'ausentes'; }
+      if (q === 'alertas') { F.ubi = 'alerta'; $('#fUbi').value = 'alerta'; irTab('alertas'); }
+      F.rapido = q === 'todo' ? '' : q; pintar();
+    });
+    document.querySelectorAll('.tab-btn').forEach(b => b.onclick = () => irTab(b.dataset.tab));
+    document.querySelectorAll('#mobNav button').forEach(b => b.onclick = () => {
+      const t = b.dataset.mob;
+      if (t === 'mapa') { mostrarPanel(false); document.querySelectorAll('#mobNav button').forEach(x => x.classList.toggle('text-white', x === b)); return; }
+      irTab(t); mostrarPanel(true);
+    });
+    $('#tabBody').addEventListener('click', e => {
+      const s = e.target.closest('[data-sub]'); if (s) { subAlerta = s.dataset.sub; return pintarTab(filtrar()); }
+      const en = e.target.closest('[data-enc]'); if (en) { F.enc = en.dataset.enc; $('#fEnc').value = F.enc; pintar(); return toast('Filtrado por ' + F.enc, 'ok'); }
+      const it = e.target.closest('[data-k]'); if (it) volarA(it.dataset.k);
+    });
+    window.addEventListener('resize', () => map.invalidateSize());
+
+    leyenda([]); cargar(false);
+    setInterval(() => { if (!document.hidden) cargar(false); }, INTERVALO);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) cargar(false); });
+  })();
+  </script>
+</body>
+</html>
